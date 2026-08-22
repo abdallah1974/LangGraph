@@ -1,14 +1,16 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 
+from app.core.services import get_document_service
 from app.services.document_service import DocumentService
 
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/documents",
     tags=["Documents"],
 )
-
-document_service = DocumentService()
 
 
 ALLOWED_EXTENSIONS = {
@@ -21,7 +23,10 @@ ALLOWED_EXTENSIONS = {
 
 @router.post("/upload")
 def upload_document(
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    document_service: DocumentService = Depends(
+        get_document_service
+    ),
 ):
 
     extension = ""
@@ -55,9 +60,9 @@ def upload_document(
 
         return result
 
-    except Exception as exc:
-
+    except Exception:
+        logger.exception("Document upload failed")
         raise HTTPException(
             status_code=500,
-            detail=str(exc),
+            detail="Document processing failed"
         )

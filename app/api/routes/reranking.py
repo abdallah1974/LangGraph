@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.core.services import get_retrieval_service
 from app.models.requests import RerankRequest
 from app.services.retrieval_service import RetrievalService
 
@@ -9,11 +10,14 @@ router = APIRouter(
     tags=["Reranking"],
 )
 
-retrieval_service = RetrievalService()
-
 
 @router.post("")
-def rerank(request: RerankRequest):
+def rerank(
+    request: RerankRequest,
+    retrieval_service: RetrievalService = Depends(
+        get_retrieval_service
+    ),
+):
 
     results = retrieval_service.reranked_search(
         query=request.query,

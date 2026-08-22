@@ -1,19 +1,42 @@
-from app.graph.graph import rag_graph
-
-
-result = rag_graph.invoke(
-    {
-        "query": "Who won the FIFA World Cup in 1986?",
-        "rewrite_count": 0,
-    }
+from app.loaders.docling_loader import (
+    DoclingDocumentLoader,
 )
 
 
-print("\nANSWER:")
-print(result["answer"])
+file_path = "data/test.pdf"
 
 
-print("\nSOURCES:")
+loader = DoclingDocumentLoader(
+    file_path=file_path,
+    ocr_languages=["en","ar"],
+)
 
-for source in result.get("sources", []):
-    print(source)
+
+documents = loader.load()
+
+
+print("\n")
+print("=" * 70)
+print("FINAL DOCUMENTS")
+print("=" * 70)
+
+
+for index, document in enumerate(
+    documents
+):
+
+    print(
+        f"\nDOCUMENT {index}"
+    )
+
+    print("-" * 70)
+
+    print(
+        document.page_content[:1000]
+    )
+
+    print("\nMETADATA:")
+
+    print(
+        document.metadata
+    )

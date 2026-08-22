@@ -1,34 +1,188 @@
-from typing import List
+from pathlib import Path
+from typing import Optional
 
-from langchain_core.documents import Document
+from app.loaders.docling_loader import (
+    DoclingDocumentLoader,
+)
 
-from app.loaders.factory import LoaderFactory
-from app.ingestion.chunker import SemanticChunkingService
-from app.retrieval.vector_store import VectorStoreService
+from app.loaders.langchain_loader import (
+    LangChainDocumentLoader,
+)
+
+from app.ingestion.chunker import (
+    ParentChildChunkingService,
+)
+
+from app.retrieval.vector_store import (
+    VectorStoreService,
+)
 
 
 class IngestionPipeline:
 
-    def __init__(self):
+    def __init__(
+        self,
+        vector_store: Optional[VectorStoreService] = None,
+    ):
 
-        self.chunker = SemanticChunkingService()
-        self.vector_store = VectorStoreService()
+        self.chunker = (
+            ParentChildChunkingService()
+        )
 
-    def ingest(self, file_path: str) -> dict:
+        # Accept an injected, shared VectorStoreService so the whole
+        # app talks to ONE Chroma client instead of each service
+        # opening its own connection to the same persist directory.
+        self.vector_store = (
+            vector_store
+            if vector_store is not None
+            else VectorStoreService()
+        )
 
-        # 1. Load document
-        loader = LoaderFactory.get_loader(file_path)
+    # ================================================================
+    # DOCUMENT LOADER
+    # ================================================================
 
-        documents = loader.load()
+    def _load_document(
+        self,
+        file_path: str,
+    ):
 
-        # 2. Semantic chunking
-        chunks = self.chunker.split(documents)
+        extension = (
+            Path(file_path)
+            .suffix
+            .lower()
+        )
 
-        # 3. Store chunks
-        self.vector_store.add_documents(chunks)
+        # ============================================================
+        # DOCLING FORMATS
+        # ============================================================
+
+        docling_formats = {
+
+            ".pdf",
+            ".docx",
+            ".pptx",
+            ".xlsx",
+
+            ".html",
+            ".htm",
+
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".tiff",
+            ".bmp",
+            ".webp",
+
+            ".md",
+        }
+
+        # ============================================================
+        # DOCLING
+        # ============================================================
+
+        if extension in docling_formats:
+
+            loader = DoclingDocumentLoader(
+                file_path,
+                ocr_languages=["en","ar"],
+            )
+
+        # ============================================================
+        # LANGCHAIN
+        # ============================================================
+
+        else:
+
+            loader = LangChainDocumentLoader(
+                file_path
+            )
+
+        return loader.load()
+
+    # ================================================================
+    # INGEST
+    # ================================================================
+
+    def ingest(
+        self,
+        file_path: str,
+    ) -> dict:
+
+        # ============================================================
+        # 1. LOAD
+        # ============================================================
+
+        documents = self._load_document(
+            file_path
+        )
+
+        print(
+            f"\nLoaded "
+            f"{len(documents)} documents"
+        )
+
+        # ============================================================
+        # 2. PARENT / CHILD CHUNKING
+        # ============================================================
+
+        parents, children = (
+            self.chunker.split(
+                documents
+            )
+        )
+
+        print(
+            f"Created "
+            f"{len(parents)} parent chunks"
+        )
+
+        print(
+            f"Created "
+            f"{len(children)} child chunks"
+        )
+
+        # ============================================================
+        # 3. STORE PARENTS
+        # ============================================================
+
+        self.vector_store.add_parents(
+            parents
+        )
+
+        print(
+            f"Stored "
+            f"{len(parents)} parent chunks"
+        )
+
+        # ============================================================
+        # 4. STORE CHILDREN
+        # ============================================================
+
+        self.vector_store.add_documents(
+            children
+        )
+
+        print(
+            f"Stored "
+            f"{len(children)} child chunks"
+        )
+
+        # ============================================================
+        # 5. RETURN
+        # ============================================================
 
         return {
-            "file": file_path,
-            "documents": len(documents),
-            "chunks": len(chunks),
+
+            "file":
+                file_path,
+
+            "documents":
+                len(documents),
+
+            "parents":
+                len(parents),
+
+            "children":
+                len(children),
         }

@@ -1,23 +1,52 @@
+from typing import Optional
+
 from app.retrieval.vector_store import VectorStoreService
 from app.retrieval.reranker import RerankerService
 
 
 class RetrievalService:
 
-    def __init__(self):
+    def __init__(
+        self,
+        vector_store: Optional[VectorStoreService] = None,
+        reranker: Optional[RerankerService] = None,
+    ):
 
-        self.vector_store = VectorStoreService()
-        self.reranker = RerankerService()
+        self.vector_store = (
+            vector_store
+            if vector_store is not None
+            else VectorStoreService()
+        )
 
-    def semantic_search(
+        self.reranker = (
+            reranker
+            if reranker is not None
+            else RerankerService()
+        )
+
+    # ============================================================
+    # RETRIEVE
+    # ============================================================
+    # Search CHILD chunks only.
+    #
+    # This is used by:
+    #
+    # POST /retrieve
+    #
+    # ============================================================
+
+    def retrieve(
         self,
         query: str,
         top_k: int = 5,
     ):
 
-        results = self.vector_store.similarity_search_with_score(
-            query=query,
-            k=top_k,
+        results = (
+            self.vector_store
+            .similarity_search_with_score(
+                query=query,
+                k=top_k,
+            )
         )
 
         formatted_results = []
@@ -25,12 +54,33 @@ class RetrievalService:
         for document, score in results:
 
             formatted_results.append({
-                "content": document.page_content,
-                "metadata": document.metadata,
-                "score": float(score),
+
+                "content":
+                    document.page_content,
+
+                "metadata":
+                    document.metadata,
+
+                "score":
+                    float(score),
+
             })
 
         return formatted_results
+
+    # ============================================================
+    # RERANK
+    # ============================================================
+    #
+    # POST /rerank
+    #
+    # 1. Retrieve CHILDREN
+    # 2. Rerank CHILDREN
+    # 3. Extract parent_id
+    # 4. Retrieve PARENTS
+    # 5. Return PARENT content
+    #
+    # ============================================================
 
     def reranked_search(
         self,
@@ -39,18 +89,23 @@ class RetrievalService:
         top_k: int = 5,
     ):
 
-        # -----------------------------------------
-        # Step 1: Semantic retrieval
-        # -----------------------------------------
+        # --------------------------------------------------------
+        # STEP 1 — Retrieve CHILDREN
+        # --------------------------------------------------------
 
-        candidates = self.vector_store.similarity_search(
-            query=query,
-            k=retrieve_k,
+        candidates = (
+            self.vector_store.similarity_search(
+                query=query,
+                k=retrieve_k,
+            )
         )
 
-        # -----------------------------------------
-        # Step 2: Cross-encoder reranking
-        # -----------------------------------------
+        if not candidates:
+            return []
+
+        # --------------------------------------------------------
+        # STEP 2 — Rerank CHILDREN
+        # --------------------------------------------------------
 
         reranked = self.reranker.rerank(
             query=query,
@@ -58,18 +113,112 @@ class RetrievalService:
             top_k=top_k,
         )
 
-        # -----------------------------------------
-        # Step 3: Format response
-        # -----------------------------------------
+        if not reranked:
+            return []
+
+        # --------------------------------------------------------
+        # STEP 3 — Extract parent IDs
+        # --------------------------------------------------------
+
+        parent_ids = []
+
+        for child, score in reranked:
+
+            parent_id = (
+                child.metadata.get(
+                    "parent_id"
+                )
+            )
+
+            if parent_id:
+                parent_ids.append(
+                    parent_id
+                )
+
+        if not parent_ids:
+            return []
+
+        # --------------------------------------------------------
+        # STEP 4 — Retrieve PARENTS
+        # --------------------------------------------------------
+
+        parents = (
+            self.vector_store.get_parents(
+                parent_ids
+            )
+        )
+
+        # --------------------------------------------------------
+        # STEP 5 — Create parent lookup
+        # --------------------------------------------------------
+
+        parent_map = {
+
+            parent.metadata.get(
+                "parent_id"
+            ): parent
+
+            for parent in parents
+
+        }
+
+        # --------------------------------------------------------
+        # STEP 6 — Build final results
+        # --------------------------------------------------------
 
         results = []
 
-        for document, score in reranked:
+        seen_parent_ids = set()
+
+        for child, score in reranked:
+
+            parent_id = (
+                child.metadata.get(
+                    "parent_id"
+                )
+            )
+
+            if not parent_id:
+                continue
+
+            # Don't return the same parent twice
+            if parent_id in seen_parent_ids:
+                continue
+
+            parent = parent_map.get(
+                parent_id
+            )
+
+            if parent is None:
+                continue
+
+            seen_parent_ids.add(
+                parent_id
+            )
 
             results.append({
-                "content": document.page_content,
-                "metadata": document.metadata,
-                "rerank_score": float(score),
+
+                # Parent content
+                "content":
+                    parent.page_content,
+
+                # Parent metadata
+                "metadata":
+                    parent.metadata,
+
+                # Reranker score
+                "rerank_score":
+                    float(score),
+
+                # Useful for tracing
+                "parent_id":
+                    parent_id,
+
+                # The child that caused
+                # this parent to be selected
+                "matched_child":
+                    child.page_content,
+
             })
 
         return results

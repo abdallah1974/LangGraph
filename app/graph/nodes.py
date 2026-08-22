@@ -1,5 +1,4 @@
 import os
-from functools import lru_cache
 
 from dotenv import load_dotenv
 
@@ -8,8 +7,10 @@ from pydantic import BaseModel, Field
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
 
-from app.retrieval.vector_store import VectorStoreService
-from app.retrieval.reranker import RerankerService
+from app.core.services import (
+    get_vector_store_service,
+    get_reranker_service,
+)
 
 
 # =========================================================
@@ -43,33 +44,15 @@ class RelevanceGrade(BaseModel):
 # =========================================================
 # Services
 # =========================================================
+# These now resolve to the SAME app-wide singletons used by
+# the /retrieve, /rerank, and /documents/upload routes
+# (see app.core.services), instead of creating a separate
+# VectorStoreService / RerankerService just for the graph.
+# =========================================================
 
-@lru_cache(maxsize=1)
-def get_vector_store():
-    """
-    Lazily create the vector store service.
+get_vector_store = get_vector_store_service
 
-    The service is created only when retrieval is
-    actually needed.
-    """
-
-    print("Initializing vector store...")
-
-    return VectorStoreService()
-
-
-@lru_cache(maxsize=1)
-def get_reranker():
-    """
-    Lazily create the reranker service.
-
-    The reranker is loaded only when the graph reaches
-    the reranking node.
-    """
-
-    print("Initializing reranker...")
-
-    return RerankerService()
+get_reranker = get_reranker_service
 
 
 # =========================================================

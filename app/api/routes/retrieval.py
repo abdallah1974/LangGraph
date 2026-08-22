@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.core.services import get_retrieval_service
 from app.models.requests import RetrieveRequest
 from app.services.retrieval_service import RetrievalService
 
@@ -9,11 +10,14 @@ router = APIRouter(
     tags=["Retrieval"]
 )
 
-retrieval_service = RetrievalService()
-
 
 @router.post("")
-def retrieve(request: RetrieveRequest):
+def retrieve(
+    request: RetrieveRequest,
+    retrieval_service: RetrievalService = Depends(
+        get_retrieval_service
+    ),
+):
 
     results = retrieval_service.retrieve(
         query=request.query,
