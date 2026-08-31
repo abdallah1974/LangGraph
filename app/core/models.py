@@ -26,3 +26,26 @@ def get_reranker_model():
     return CrossEncoder(
      "cross-encoder/ms-marco-MiniLM-L-6-v2"
     )
+
+import os
+
+from langchain_openai import ChatOpenAI
+
+
+def get_chat_model():
+
+    return ChatOpenAI(
+        model=os.getenv(
+            "COMPANY_MODEL"
+        ),
+
+        api_key=os.getenv(
+            "COMPANY_API_KEY"
+        ),
+
+        base_url=os.getenv(
+            "COMPANY_API_BASE"
+        ),
+
+        temperature=0,
+    )
